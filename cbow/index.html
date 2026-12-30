@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visualizzatore di CBOW</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Martian+Mono:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<script>
+// Formule: MathJax le compone da solo quando la pagina è pronta (matrici comprese, già scritte dallo script in fondo).
+window.MathJax = { tex: { inlineMath: [['$', '$']] } };
+</script>
+<script async src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+<style>
+/* Interruttore tema chiaro / scuro */
+.theme-tg { flex: none; margin-left: auto; width: 34px; height: 34px; display: inline-grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); cursor: pointer; }
+.theme-tg:hover { border-color: var(--accent); color: var(--accent); }
+.theme-tg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.theme-tg svg { width: 18px; height: 18px; display: block; }
+/* Pulsante della lingua, accanto a quello del tema */
+.lang-tg { font: 700 12px/1 var(--f-mono, ui-monospace, monospace); letter-spacing: .04em; }
+.topnav-in > .theme-tg.lang-tg { position: absolute; right: 62px; top: 50%; transform: translateY(-50%); }
+.topnav-in > .theme-tg { position: absolute; right: 20px; top: 50%; transform: translateY(-50%); }
+/* Copyright in fondo a destra */
+.copy { margin: 0; padding: 0 20px 16px; text-align: right; font-size: 12px; color: var(--muted); }
+
+:root {
+  --paper: #EFF2EF; --card: #FFFFFF; --ink: #18212B; --muted: #5A6570; --line: #D3D9D5;
+  --accent: #2346C8; --accent-soft: #E3E8FA;
+  --g: #1C7D45; --g-soft: #DCF1E4; --win: #B98900; --win-soft: #FBF0C4;
+  --f-display: "Martian Mono", "IBM Plex Mono", ui-monospace, monospace;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #11161B; --card: #192028; --ink: #E5EAEE; --muted: #98A3AE; --line: #2B343E;
+    --accent: #8098FF; --accent-soft: #1F2848;
+    --g: #5FCB8C; --g-soft: #15301F; --win: #E0B020; --win-soft: #3B3214;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #11161B; --card: #192028; --ink: #E5EAEE; --muted: #98A3AE; --line: #2B343E;
+  --accent: #8098FF; --accent-soft: #1F2848;
+  --g: #5FCB8C; --g-soft: #15301F; --win: #E0B020; --win-soft: #3B3214;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.55; }
+
+.topnav { position: sticky; top: 0; z-index: 40; background: var(--card); border-bottom: 1px solid var(--line); }
+.topnav-in { position: relative; max-width: 1140px; min-height: 54px; margin: 0 auto; padding: 10px 108px 10px 20px; display: flex; align-items: center; }
+a.brand { color: inherit; text-decoration: none; font-family: var(--f-display); font-weight: 700; font-size: 14px; letter-spacing: -0.01em; }
+a.brand i { font-style: normal; color: var(--accent); }
+
+.wrap { max-width: 1140px; margin: 0 auto; padding: 28px 20px 48px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+h1 { margin: 0 0 6px; font-family: var(--f-display); font-size: clamp(20px, 3vw, 27px); letter-spacing: -0.02em; }
+.lede { margin: 0; color: var(--muted); max-width: 70ch; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+.panel > h2 { margin: 0 0 14px; font-family: var(--f-display); font-size: 15px; letter-spacing: -0.01em; }
+.panel p { margin: 0 0 10px; max-width: 80ch; }
+.panel p:last-child { margin-bottom: 0; }
+.scroll { overflow-x: auto; }
+
+/* Vocabolario */
+.vocab { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.vocab div { display: grid; gap: 2px; justify-items: center; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.vocab span { font-size: 13px; color: var(--muted); }
+.vocab code { font-family: var(--f-mono); font-size: 13px; color: var(--accent); }
+
+/* Frase e scelta della parola */
+.pick { display: flex; flex-wrap: wrap; gap: 14px 32px; align-items: center; justify-content: space-between; }
+.sentence { display: flex; flex-wrap: wrap; gap: 6px; font-size: 18px; }
+.sentence span { padding: 6px 12px; border: 2px solid transparent; border-radius: 8px; }
+.sentence .ctx { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.sentence .tgt { border-color: var(--g); background: var(--g-soft); color: var(--g); font-weight: 700; }
+.pick label { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-weight: 600; }
+select, .btn { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+select:hover { border-color: var(--accent); }
+.btn { background: var(--accent); border-color: var(--accent); color: var(--card); font-weight: 600; }
+select:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Rete */
+.net { position: relative; min-width: 720px; display: flex; justify-content: space-between; align-items: center; padding: 4px; }
+.net svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.col, .layer { position: relative; display: flex; flex-direction: column; align-items: center; gap: 9px; }
+.col { gap: 28px; }
+.layer { min-width: 150px; }
+.layer h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.node { display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--card); border: 2px solid var(--line); border-radius: 8px; line-height: 1.25; }
+.node span { font-family: var(--f-mono); font-size: 13px; color: var(--muted); }
+.in { width: 36px; height: 36px; font-family: var(--f-mono); color: var(--muted); }
+.in.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.hid { width: 80px; height: 80px; border-radius: 50%; }
+.out { width: 108px; min-height: 50px; }
+.out.win { background: var(--win-soft); border-color: var(--win); }
+.out.tgt { border-color: var(--g); box-shadow: 0 0 0 2px var(--g); }
+line { stroke: var(--line); stroke-width: 1; }
+line.on { stroke: var(--accent); stroke-width: 2.5; }
+line.o { stroke: var(--accent); stroke-width: 1.2; opacity: .4; }
+svg text { font: italic 19px "Times New Roman", serif; fill: var(--ink); paint-order: stroke; stroke: var(--card); stroke-width: 5px; stroke-linejoin: round; }
+svg text tspan { font-size: 13px; font-style: normal; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; margin-top: 16px; font-size: 14px; }
+.legend i { display: inline-block; width: 16px; height: 16px; margin-right: 7px; border-radius: 4px; vertical-align: -3px; border: 2px solid var(--line); }
+.legend .k-t { border-color: var(--g); }
+.legend .k-w { background: var(--win-soft); border-color: var(--win); }
+.legend .btn { margin-left: auto; }
+.verdict { margin-top: 12px !important; }
+
+/* Tabella */
+table { width: 100%; min-width: 520px; border-collapse: collapse; }
+th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+th { color: var(--muted); font-size: 14px; }
+.panel h3.step { margin: 18px 0 6px; font-size: 15px; }
+.panel h2 + h3.step { margin-top: 0; }
+
+/* Finestra dei calcoli */
+dialog { width: min(660px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); }
+dialog::backdrop { background: rgba(0, 0, 0, .5); }
+dialog h2 { margin: 0 0 12px; font-family: var(--f-display); font-size: 16px; }
+.calc { font-family: var(--f-mono); font-size: 13.5px; line-height: 1.8; overflow-wrap: anywhere; }
+.calc p { margin: 0 0 10px; }
+.calc b { color: var(--accent); }
+</style>
+<script>
+// Tema scelto con l'interruttore in alto a destra (vale per tutte le pagine): applicato subito, prima di disegnare.
+try { var tm = localStorage.getItem('theme'); if (tm === 'dark' || tm === 'light') document.documentElement.setAttribute('data-theme', tm); } catch (e) {}
+</script>
+<script>
+// Lingua dei testi (italiano o inglese): si sceglie con il pulsante in alto a destra e vale per tutte le pagine.
+// ?lang=en (o ?lang=it) nell'indirizzo la impone, per esempio in un link.
+var LANG = (function () {
+  var q = /[?&]lang=(it|en)(&|$)/.exec(location.search);
+  if (q) return q[1];
+  try { var v = localStorage.getItem('lang'); if (v === 'it' || v === 'en') return v; } catch (e) {}
+  return 'it';
+})();
+document.documentElement.lang = LANG;
+// TX('testo italiano', 'English text'): il testo nella lingua attiva (usato dagli script delle pagine).
+function TX(it, en) { return LANG === 'en' && en != null ? en : it; }
+// Testi fissi dell'HTML: ogni pagina mette in I18N le traduzioni, cercate per contenuto italiano dell'elemento
+// (spazi normalizzati), e chiama i18nApply() subito dopo l'HTML, prima dei suoi script; quello che non ha
+// traduzione resta in italiano.
+var I18N = {};
+function i18nApply() {
+  if (LANG !== 'en') return;
+  var ATTR = ['title', 'aria-label', 'placeholder', 'alt', 'value'], SKIP = { SCRIPT: 1, STYLE: 1, svg: 1, TEXTAREA: 1 };
+  function norm(s) { return s.replace(/\s+/g, ' ').trim(); }
+  (function walk(e) {
+    for (var n = e.firstChild; n; n = n.nextSibling) {
+      // Testo sciolto accanto ad altri elementi (per esempio l'etichetta di un campo): si traduce da solo.
+      if (n.nodeType === 3) {
+        var k = norm(n.nodeValue), tt = k && I18N[k];
+        if (tt != null) n.nodeValue = n.nodeValue.replace(/^(\s*)[\s\S]*?(\s*)$/, function (m, a, b) { return a + tt + b; });
+        continue;
+      }
+      if (n.nodeType !== 1) continue;
+      var c = n;
+      ATTR.forEach(function (a) { var v = c.getAttribute(a), t = v && I18N[norm(v)]; if (t != null) c.setAttribute(a, t); });
+      if (SKIP[c.tagName]) continue;
+      var h = c.innerHTML;
+      if (h.length < 6000) { var t = I18N[norm(h)]; if (t != null) { c.innerHTML = t; continue; } }
+      walk(c);
+    }
+  })(document.documentElement);
+}
+</script>
+</head>
+<body>
+<nav class="topnav" aria-label="Pagine">
+  <div class="topnav-in"><a class="brand" href="../" title="Torna all'indice">Visualizzatore <i>CBOW</i></a><button class="theme-tg lang-tg" type="button" id="lang-tg"></button><button class="theme-tg" type="button" id="theme-tg" aria-label="Tema scuro" aria-pressed="false"></button></div>
+</nav>
+<main class="wrap">
+  <header>
+    <h1>La rete neurale di CBOW</h1>
+    <p class="lede">Come scorrono i dati in un modello Continuous Bag of Words: due parole di contesto, la precedente e la successiva, servono a predire la parola al centro.</p>
+  </header>
+
+  <section class="panel">
+    <h2>Codifica del vocabolario (one-hot)</h2>
+    <div class="vocab" id="vocab"></div>
+  </section>
+
+  <section class="panel pick">
+    <div class="sentence" id="sentence"></div>
+    <label><span>Parola da predire</span> <select id="target"></select></label>
+  </section>
+
+  <section class="panel">
+    <div class="scroll">
+      <div class="net" id="net">
+        <svg id="links" aria-hidden="true"></svg>
+        <div class="col">
+          <div class="layer" id="in1"><h3 id="t1"></h3></div>
+          <div class="layer" id="in2"><h3 id="t2"></h3></div>
+        </div>
+        <div class="layer" id="hid"><h3>Strato nascosto (media)</h3></div>
+        <div class="layer" id="out"><h3>Output (softmax)</h3></div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i class="k-t"></i><span>Parola corretta</span></span>
+      <span><i class="k-w"></i><span>Parola predetta dalla rete</span></span>
+      <button class="btn" type="button" id="show">Mostra i calcoli</button>
+    </div>
+    <p class="verdict" id="verdict" aria-live="polite"></p>
+  </section>
+
+  <section class="panel">
+    <h2>Le matrici dei pesi</h2>
+    <div class="scroll" id="mW"></div>
+    <p>La matrice $W$ ha dimensioni $V \times N$: $V=5$ è la dimensione del vocabolario e $N=3$ quella dello strato nascosto, cioè degli embedding. Ogni riga è l'embedding di una parola. I due input usano la stessa $W$.</p>
+    <div class="scroll" id="mO"></div>
+    <p>La matrice di output $W'$ ha dimensioni $N \times V$: una colonna per ogni parola, nell'ordine del vocabolario.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Come si arriva alla predizione</h2>
+    <h3 class="step">1. La proiezione (strato nascosto)</h3>
+    <p>Lo strato nascosto $h$ è la <strong>media</strong> degli embedding delle $C$ parole di contesto. Riassume il contesto in un solo vettore di dimensione $N$, senza tenere conto dell'ordine delle parole.</p>
+    <div class="scroll">$$h = \frac{1}{C} \sum_{c=1}^{C} \text{vec}(w_c)$$</div>
+    <p>Qui la finestra è 1 (una parola prima e una dopo), quindi $C=2$:</p>
+    <div class="scroll">$$h = \frac{\text{vec}(w_{t-1}) + \text{vec}(w_{t+1})}{2}$$</div>
+    <h3 class="step">2. La predizione (matrice $W'$)</h3>
+    <p>Il vettore $h$ viene moltiplicato per la <strong>matrice di output $W'$</strong> e si ottiene un punteggio $z$ per ogni parola del vocabolario.</p>
+    <div class="scroll">$$z = h \cdot W' \qquad p_i = \frac{e^{z_i}}{\sum_j e^{z_j}}$$</div>
+    <p>Il punteggio di una parola è il prodotto scalare tra $h$ e la sua colonna in $W'$: più è alto, più la parola è adatta a quel contesto. La softmax trasforma infine i punteggi in probabilità.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Dal modello giocattolo a quello reale</h2>
+    <p>Il meccanismo è lo stesso, ma i modelli reali lavorano su tutt'altra scala. Ecco un confronto con i famosi vettori <strong>Google News</strong> di word2vec (Mikolov et al., 2013).</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Iperparametro</th><th>Questo modello</th><th>Google News</th></tr></thead>
+      <tbody>
+        <tr><td>Dimensione del vocabolario ($V$)</td><td>5 parole</td><td>3 milioni di parole ed espressioni</td></tr>
+        <tr><td>Dimensione degli embedding ($N$)</td><td>3</td><td>300</td></tr>
+        <tr><td>Finestra</td><td>1 (2 parole di contesto)</td><td>5 (fino a 10 parole di contesto)</td></tr>
+        <tr><td>Parametri in $W$ (altrettanti in $W'$)</td><td>15</td><td>900 milioni</td></tr>
+      </tbody>
+    </table></div>
+    <h3 class="step">Perché fare la media?</h3>
+    <p>Se si concatenassero i vettori one-hot, un contesto di 10 parole con un vocabolario di 3 milioni richiederebbe <strong>30 milioni di nodi</strong> di input. Word2vec lo evita: usa la stessa $W$ per tutte le parole, legge direttamente la riga che serve e fa la media.</p>
+    <h3 class="step">E la softmax?</h3>
+    <p>Calcolarla su milioni di parole a ogni passo di addestramento costerebbe troppo. In pratica word2vec la sostituisce con tecniche più leggere, come il negative sampling o la softmax gerarchica.</p>
+  </section>
+</main>
+
+<dialog id="calc" aria-labelledby="calc-t">
+  <h2 id="calc-t">I calcoli, passo per passo</h2>
+  <div class="calc" id="calc-body"></div>
+  <form method="dialog"><button class="btn">Chiudi</button></form>
+</dialog>
+
+<script>
+// Traduzioni inglesi dei testi fissi qui sopra (chiave: il testo italiano, come nell'HTML).
+Object.assign(I18N, {
+"Visualizzatore di CBOW": "CBOW visualizer",
+"Pagine": "Pages",
+"Torna all'indice": "Back to the index",
+"Visualizzatore <i>CBOW</i>": "<i>CBOW</i> visualizer",
+"Tema scuro": "Dark theme",
+"La rete neurale di CBOW": "The CBOW neural network",
+"Come scorrono i dati in un modello Continuous Bag of Words: due parole di contesto, la precedente e la successiva, servono a predire la parola al centro.": "How data flows through a Continuous Bag of Words model: two context words, the previous one and the next one, are used to predict the word in the middle.",
+"Codifica del vocabolario (one-hot)": "Vocabulary encoding (one-hot)",
+"Parola da predire": "Word to predict",
+"Strato nascosto (media)": "Hidden layer (average)",
+"Parola corretta": "Correct word",
+"Parola predetta dalla rete": "Word predicted by the network",
+"Mostra i calcoli": "Show the calculations",
+"Le matrici dei pesi": "The weight matrices",
+"La matrice $W$ ha dimensioni $V \\times N$: $V=5$ è la dimensione del vocabolario e $N=3$ quella dello strato nascosto, cioè degli embedding. Ogni riga è l'embedding di una parola. I due input usano la stessa $W$.": "The matrix $W$ has dimensions $V \\times N$, where $V=5$ is the vocabulary size and $N=3$ is the size of the hidden layer, that is, of the embeddings. Each row is the embedding of a word. Both inputs use the same $W$.",
+"La matrice di output $W'$ ha dimensioni $N \\times V$: una colonna per ogni parola, nell'ordine del vocabolario.": "The output matrix $W'$ has dimensions $N \\times V$: one column per word, in vocabulary order.",
+"Come si arriva alla predizione": "How the prediction is made",
+"1. La proiezione (strato nascosto)": "1. The projection (hidden layer)",
+"Lo strato nascosto $h$ è la <strong>media</strong> degli embedding delle $C$ parole di contesto. Riassume il contesto in un solo vettore di dimensione $N$, senza tenere conto dell'ordine delle parole.": "The hidden layer $h$ is the <strong>average</strong> of the embeddings of the $C$ context words. It condenses the context into a single vector of size $N$, ignoring word order.",
+"Qui la finestra è 1 (una parola prima e una dopo), quindi $C=2$:": "Here the window is 1 (one word before and one after), so $C=2$:",
+"2. La predizione (matrice $W'$)": "2. The prediction (matrix $W'$)",
+"Il vettore $h$ viene moltiplicato per la <strong>matrice di output $W'$</strong> e si ottiene un punteggio $z$ per ogni parola del vocabolario.": "The vector $h$ is multiplied by the <strong>output matrix $W'$</strong>, giving a score $z$ for every word in the vocabulary.",
+"Il punteggio di una parola è il prodotto scalare tra $h$ e la sua colonna in $W'$: più è alto, più la parola è adatta a quel contesto. La softmax trasforma infine i punteggi in probabilità.": "A word's score is the dot product of $h$ and its column in $W'$: the higher it is, the better the word fits that context. Finally, softmax turns the scores into probabilities.",
+"Dal modello giocattolo a quello reale": "From the toy model to a real one",
+"Il meccanismo è lo stesso, ma i modelli reali lavorano su tutt'altra scala. Ecco un confronto con i famosi vettori <strong>Google News</strong> di word2vec (Mikolov et al., 2013).": "The mechanism is the same, but real models work on a vastly different scale. Here is a comparison with word2vec's famous <strong>Google News</strong> vectors (Mikolov et al., 2013).",
+"Iperparametro": "Hyperparameter",
+"Questo modello": "This model",
+"Dimensione del vocabolario ($V$)": "Vocabulary size ($V$)",
+"5 parole": "5 words",
+"3 milioni di parole ed espressioni": "3 million words and phrases",
+"Dimensione degli embedding ($N$)": "Embedding size ($N$)",
+"Finestra": "Window",
+"1 (2 parole di contesto)": "1 (2 context words)",
+"5 (fino a 10 parole di contesto)": "5 (up to 10 context words)",
+"Parametri in $W$ (altrettanti in $W'$)": "Parameters in $W$ (and as many in $W'$)",
+"900 milioni": "900 million",
+"Perché fare la media?": "Why take the average?",
+"Se si concatenassero i vettori one-hot, un contesto di 10 parole con un vocabolario di 3 milioni richiederebbe <strong>30 milioni di nodi</strong> di input. Word2vec lo evita: usa la stessa $W$ per tutte le parole, legge direttamente la riga che serve e fa la media.": "If the one-hot vectors were concatenated, a context of 10 words with a vocabulary of 3 million would need <strong>30 million input nodes</strong>. Word2vec avoids this: it uses the same $W$ for every word, looks up the row it needs directly and takes the average.",
+"E la softmax?": "What about softmax?",
+"Calcolarla su milioni di parole a ogni passo di addestramento costerebbe troppo. In pratica word2vec la sostituisce con tecniche più leggere, come il negative sampling o la softmax gerarchica.": "Computing it over millions of words at every training step would be too expensive. In practice word2vec replaces it with lighter techniques, such as negative sampling or hierarchical softmax.",
+"I calcoli, passo per passo": "The calculations, step by step",
+"Chiudi": "Close"
+});
+i18nApply();
+</script>
+<script>
+(function () {
+  // Il vocabolario coincide con la frase, parola per parola. I pesi sono inventati: la rete non è addestrata.
+  var vocab = ['a', 'cat', 'on', 'my', 'lap'], N = 3;
+  var W = [[0.1, -0.2, 0.5], [-0.4, 0.9, 0.1], [0.3, 0.3, -0.8], [0.2, -0.5, 0.7], [-0.1, 0, 0.2]];
+  var WO = [[0.5, -0.1, 1, 0, -0.5], [0.2, 0.8, 0.1, -0.5, 0.2], [-0.3, 0.4, 0.9, 0.1, -0.2]];
+  function $(id) { return document.getElementById(id); }
+  function q(w) { return '"' + w + '"'; }
+  // Numeri con il punto decimale, come nelle matrici; niente "-0.00".
+  function f(x, d) { var s = x.toFixed(d); return +s === 0 ? (0).toFixed(d) : s; }
+  function par(x) { return x < 0 ? '(' + x + ')' : '' + x; }
+
+  $('vocab').innerHTML = vocab.map(function (w, i) {
+    return '<div><strong>' + q(w) + '</strong><span>' + TX('indice ', 'index ') + i + '</span><code>[' +
+      vocab.map(function (_, j) { return j === i ? 1 : 0; }).join(', ') + ']</code></div>';
+  }).join('');
+
+  // Matrici in LaTeX: positivi in blu, negativi in rosso.
+  function body(M, cell) { return M.map(function (r, i) { return r.map(function (x, j) { return cell(x, i, j); }).join(' & '); }).join(' \\\\ '); }
+  function num(x) { return x === 0 ? '0' : '\\color{' + (x > 0 ? '#4C7DF0' : '#E5484D') + '}{' + x + '}'; }
+  function bm(s) { return '\\begin{bmatrix} ' + s + ' \\end{bmatrix}'; }
+  $('mW').textContent = '$$W = \\begin{matrix} ' + vocab.map(function (w) { return '\\text{' + w + '}'; }).join(' \\\\ ') + ' \\end{matrix} ' +
+    bm(body(W, function (x, i, j) { return 'w^{' + i + '}_{' + j + '}'; })) + ' = ' + bm(body(W, num)) + '$$';
+  $('mO').textContent = "$$W' = " + bm(body(WO, num)) + '$$';
+
+  function node(parent, id, cls, html) {
+    var d = document.createElement('div');
+    d.id = id; d.className = 'node ' + cls; d.innerHTML = html;
+    parent.appendChild(d);
+  }
+  vocab.forEach(function (w, i) {
+    node($('in1'), 'i1_' + i, 'in', '0');
+    node($('in2'), 'i2_' + i, 'in', '0');
+    node($('out'), 'o_' + i, 'out', '<strong>' + w + '</strong><span></span>');
+    // Si può predire solo una parola che ha un vicino da entrambi i lati.
+    if (i > 0 && i < vocab.length - 1) $('target').add(new Option(w, i));
+  });
+  for (var h = 0; h < N; h++) node($('hid'), 'h_' + h, 'hid', '<strong>H' + h + '</strong><span></span>');
+  $('target').value = 2;
+
+  function update() {
+    var t = +$('target').value, a = t - 1, b = t + 1;
+    $('t1').textContent = 'Input 1 (t−1): ' + q(vocab[a]);
+    $('t2').textContent = 'Input 2 (t+1): ' + q(vocab[b]);
+    $('sentence').innerHTML = vocab.map(function (w, i) {
+      return i === t ? '<span class="tgt">____</span>' : '<span' + (i === a || i === b ? ' class="ctx"' : '') + '>' + w + '</span>';
+    }).join('');
+
+    // Passata in avanti: media delle due righe di W, prodotto per W', softmax.
+    var hv = W[a].map(function (x, j) { return (x + W[b][j]) / 2; });
+    var z = vocab.map(function (_, v) { return hv.reduce(function (s, x, j) { return s + x * WO[j][v]; }, 0); });
+    var ex = z.map(Math.exp), sum = ex.reduce(function (s, x) { return s + x; }, 0);
+    var p = ex.map(function (x) { return x / sum; }), win = p.indexOf(Math.max.apply(null, p));
+
+    vocab.forEach(function (_, i) {
+      [['i1_', a], ['i2_', b]].forEach(function (c) {
+        var n = $(c[0] + i), on = i === c[1];
+        n.textContent = on ? 1 : 0; n.classList.toggle('on', on);
+      });
+      var o = $('o_' + i);
+      o.classList.toggle('tgt', i === t); o.classList.toggle('win', i === win);
+      o.lastChild.textContent = f(p[i] * 100, 1) + '%';
+    });
+    hv.forEach(function (x, j) { $('h_' + j).lastChild.textContent = f(x, 2); });
+
+    var P = f(p[t] * 100, 1) + '%';
+    $('verdict').textContent = (win === t
+      ? TX('La rete indovina: ' + q(vocab[t]) + ' è la parola più probabile (' + P + ').', 'The network gets it right: ' + q(vocab[t]) + ' is the most likely word (' + P + ').')
+      : TX('La rete sbaglia: predice ' + q(vocab[win]) + ' (' + f(p[win] * 100, 1) + '%), mentre la parola corretta è ' + q(vocab[t]) + ' (' + P + ').', 'The network gets it wrong: it predicts ' + q(vocab[win]) + ' (' + f(p[win] * 100, 1) + '%), while the correct word is ' + q(vocab[t]) + ' (' + P + ').')) +
+      ' ' + TX('I pesi qui sono inventati: è l\'addestramento a correggerli, poco alla volta, per alzare la probabilità della parola corretta.', 'The weights here are made up: it is training that adjusts them, little by little, to raise the probability of the correct word.');
+
+    $('calc-body').innerHTML =
+      '<p>h = (vec(' + q(vocab[a]) + ') + vec(' + q(vocab[b]) + ')) / 2<br>= ([' + W[a].join(', ') + '] + [' + W[b].join(', ') + ']) / 2<br>= <b>[' + hv.map(function (x) { return f(x, 2); }).join(', ') + ']</b></p>' +
+      '<p>' + vocab.map(function (w, v) {
+        var s = 'z(' + q(w) + ') = ' + hv.map(function (x, j) { return par(+f(x, 2)) + '·' + par(WO[j][v]); }).join(' + ') + ' = <b>' + f(z[v], 3) + '</b>';
+        return v === t ? '<strong>' + s + '</strong>' : s;
+      }).join('<br>') + '</p>' +
+      '<p>Σ e<sup>z</sup> = ' + ex.map(function (x) { return f(x, 3); }).join(' + ') + ' ≈ <b>' + f(sum, 3) + '</b></p>' +
+      '<p>p(' + q(vocab[t]) + ') = e<sup>' + f(z[t], 3) + '</sup> / Σ e<sup>z</sup> ≈ ' + f(ex[t], 3) + ' / ' + f(sum, 3) + ' ≈ <b>' + P + '</b></p>';
+    draw(a, b);
+  }
+
+  function draw(a, b) {
+    var svg = $('links'), box = $('net').getBoundingClientRect(), L = '', T = '';
+    function link(from, to, cls, label) {
+      var r = $(from).getBoundingClientRect(), s = $(to).getBoundingClientRect();
+      var x1 = r.right - box.left, y1 = r.top + r.height / 2 - box.top, x2 = s.left - box.left, y2 = s.top + s.height / 2 - box.top;
+      L += '<line class="' + cls + '" x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '"/>';
+      if (label) {
+        var x = (x1 + x2) / 2, y = (y1 + y2) / 2 + 5;
+        T += '<text x="' + x + '" y="' + y + '" text-anchor="end">w</text><text x="' + (x + 1) + '" y="' + (y - 9) + '"><tspan>' + label[0] + '</tspan></text><text x="' + (x + 1) + '" y="' + (y + 6) + '"><tspan>' + label[1] + '</tspan></text>';
+      }
+    }
+    // Prima i collegamenti spenti, poi quelli attivi, così restano sopra; le etichette per ultime.
+    [false, true].forEach(function (on) {
+      vocab.forEach(function (_, i) {
+        for (var j = 0; j < N; j++) {
+          if ((i === a) === on) link('i1_' + i, 'h_' + j, on ? 'on' : '', on && [i, j]);
+          if ((i === b) === on) link('i2_' + i, 'h_' + j, on ? 'on' : '', on && [i, j]);
+        }
+      });
+    });
+    for (var j = 0; j < N; j++) vocab.forEach(function (_, v) { link('h_' + j, 'o_' + v, 'o'); });
+    svg.innerHTML = L + T;
+  }
+
+  $('target').addEventListener('change', update);
+  $('show').addEventListener('click', function () { $('calc').showModal(); });
+  $('calc').addEventListener('click', function (e) { if (e.target === this) { var r = this.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) this.close(); } });
+  update();
+  // Ridisegna i collegamenti quando cambiano le misure (finestra ridimensionata, font caricati).
+  function redraw() { var t = +$('target').value; draw(t - 1, t + 1); }
+  if (window.ResizeObserver) new ResizeObserver(redraw).observe($('net')); else window.addEventListener('resize', redraw);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(redraw);
+})();
+</script>
+<script>
+// Interruttore tema chiaro / scuro: la scelta resta salvata per tutte le pagine.
+(function () {
+  var b = document.getElementById('theme-tg'), root = document.documentElement;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  var MOON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+  var SUN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v2.5M12 20v2.5M1.5 12H4M20 12h2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></svg>';
+  function dark() { var t = root.getAttribute('data-theme'); return t ? t === 'dark' : !!(mq && mq.matches); }
+  function sync() {
+    var d = dark();
+    b.innerHTML = d ? SUN : MOON;
+    b.setAttribute('aria-pressed', d ? 'true' : 'false');
+    b.setAttribute('aria-label', TX('Tema scuro', 'Dark theme'));
+    b.title = d ? TX('Passa al tema chiaro', 'Switch to light theme') : TX('Passa al tema scuro', 'Switch to dark theme');
+  }
+  b.addEventListener('click', function () {
+    var t = dark() ? 'light' : 'dark';
+    root.setAttribute('data-theme', t);
+    try { localStorage.setItem('theme', t); } catch (e) {}
+    sync();
+  });
+  if (mq && mq.addEventListener) mq.addEventListener('change', sync);
+  sync();
+})();
+</script>
+<footer class="copy">© 2026 Enrico Mensa</footer>
+<script>
+// Pulsante della lingua: mostra la lingua in cui si passa; la scelta resta salvata e la pagina si ricarica (stessa scheda).
+(function () {
+  var b = document.getElementById('lang-tg');
+  if (!b) return;
+  var to = LANG === 'en' ? 'it' : 'en';
+  b.textContent = to.toUpperCase();
+  b.title = LANG === 'en' ? 'Passa all\'italiano' : 'Switch to English';
+  b.setAttribute('aria-label', b.title);
+  b.setAttribute('lang', to);
+  b.addEventListener('click', function () {
+    try { localStorage.setItem('lang', to); } catch (e) {}
+    var s = location.search.replace(/([?&])lang=(it|en)(&|$)/, function (m, a, x, c) { return c ? a : ''; }).replace(/[?&]$/, '');
+    if (s !== location.search) location.search = s; else location.reload();
+  });
+})();
+</script>
+</body>
+</html>
